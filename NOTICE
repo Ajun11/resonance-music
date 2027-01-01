@@ -1,0 +1,23 @@
+Required Notice: Copyright (c) 2027 Ajun11 and Resonance contributors (https://github.com/Ajun11/resonance-music)
+
+共鸣 · Resonance
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+项目维护者有权许可的代码、文档和随附演示素材适用 LICENSE 中的条款。
+分发时请一并提供许可原文或其网址，保留上方 Required Notice 声明及第三方许可。
+许可原文 https://polyformproject.org/licenses/noncommercial/1.0.0
+SPDX 副本 https://spdx.org/licenses/PolyForm-Noncommercial-1.0.0.html
+
+本项目由社区独立维护，与网易及网易云音乐没有隶属、合作或官方授权关系。
+项目许可不授予网易云音乐的商标、曲库、歌词、封面、会员权益或在线服务的使用权。
+请遵守平台协议和适用法律，尊重音乐人及其他权利人的合法权益。
+
+演示素材
+public/music/ 中的六段器乐试听由 Sound 生成。public/art/atlas.png 由图像生成工具生成。
+docs/images/ 使用项目演示素材和示例 LRC 文本展示实际界面。
+本声明仅涉及维护者有权授予的权利，不改变第三方素材和依赖的原有许可。
+
+第三方组件
+Vue、Lucide 和 Electron 的许可见 THIRD_PARTY_NOTICES.md。
+Electron 发行文件中的 LICENSE 和 LICENSES.chromium.html 分别列出 Electron
+和 Chromium 及其所含第三方组件的许可。安装包将这两个文件保留在 /opt/resonance-music/。

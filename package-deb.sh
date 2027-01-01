@@ -8,6 +8,10 @@ dest=$base/opt/resonance-music
 mkdir -p "$base/DEBIAN" "$base/usr/share/applications" "$dest/resources/app"
 cp -a node_modules/electron/dist/. "$dest"
 cp -a electron dist package.json "$dest/resources/app/"
+doc="$base/usr/share/doc/resonance-music"
+install -d "$doc"
+install -m 644 NOTICE LICENSE THIRD_PARTY_NOTICES.md "$doc/"
+cat NOTICE LICENSE THIRD_PARTY_NOTICES.md > "$doc/copyright"
 mv "$dest/electron" "$dest/resonance-music"
 cat > "$base/DEBIAN/control" <<CONTROL
 Package: resonance-music

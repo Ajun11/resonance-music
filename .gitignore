@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.deb
+
+previews/
+.env*
+*.log
+*.pem
+*.key
+*.sqlite*
+*.db
+.DS_Store

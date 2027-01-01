@@ -227,7 +227,7 @@ else {
       {label:'显示播放器',click:show}, {label:'隐藏到托盘',click:()=>win.hide()},
       {label:'播放 / 暂停',click:()=>sys.command('toggle')},{label:'下一首',click:()=>sys.command('next')},
       {label:'迷你播放器',click:()=>sys.overlay('mini')},{label:'桌面歌词',click:()=>sys.overlay('lyrics')},
-      {type:'separator'}, {label:'退出',click:()=>app.quit()}
+      {type:'separator'}, {label:'退出共鸣',click:()=>{sys.note('tray quit');app.quit()}}
     ]))
     tray.on('click',show)
     win.loadFile(path.join(__dirname,'../dist/index.html'))

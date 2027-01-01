@@ -47,16 +47,29 @@ function attach(win,local,show,client){
   const testing=process.argv.includes('--mute-audio')
   const startup=path.join(app.getPath('appData'),'autostart','resonance-music.desktop')
   let startupMs=0,ready=false,quitting=false,bridge,last,timeout,started,checking
-  const overlays={}
+  const overlays={},pending={}
+  const loaded=new WeakSet()
+  const live=w=>w && !w.isDestroyed() && !w.webContents.isDestroyed()
+  // Only record lifecycle events, never URLs, playback state or account data.
+  function note(event){
+    try{
+      const file=path.join(app.getPath('userData'),'window-events.log')
+      const flag=fs.existsSync(file)&&fs.statSync(file).size>=16384?'w':'a'
+      fs.writeFileSync(file,new Date().toISOString()+' '+event+'\n',{flag,mode:0o600})
+    }catch{}
+  }
+  win.on('unresponsive',()=>note('main unresponsive'))
+  win.webContents.on('render-process-gone',(_,d)=>note('main '+d.reason))
   function save(){
     if(!win.isFullScreen()&&!win.isMinimized())prefs.rect=win.getNormalBounds()
     fs.writeFileSync(cfg(),JSON.stringify(prefs),{mode:0o600})
   }
   function command(action,v){
+    if(quitting || !live(win))return
     if(action==='raise')return show()
-    if(action==='quit')return app.quit()
+    if(action==='quit'){note('MPRIS quit');return app.quit()}
     if(action==='ready'){ready=true;return}
-    if(!win.isDestroyed())win.webContents.send('system-control',action,v)
+    win.webContents.send('system-control',action,v)
   }
   if(!testing || process.env.RESONANCE_TEST_MPRIS==='1'){
     bridge=spawn('/usr/bin/python3',['-I',path.join(__dirname,'mpris.py')],{stdio:['pipe','pipe','ignore']})
@@ -70,8 +83,31 @@ function attach(win,local,show,client){
   win.on('enter-full-screen',()=>command('fullscreen',true))
   win.on('leave-full-screen',()=>command('fullscreen',false))
   function overlay(kind){
+    if(quitting || !live(win))return
+    if(pending[kind]){
+      clearTimeout(pending[kind])
+      delete pending[kind]
+      return
+    }
     const old=overlays[kind]
-    if(old){old.close();return}
+    if(old){
+      if(!old.isDestroyed())old.destroy()
+      return
+    }
+    // Coalesce rapid toggles and leave the tray callback before creating a window.
+    pending[kind]=setTimeout(()=>{
+      delete pending[kind]
+      if(quitting || !live(win))return
+      try{openOverlay(kind)}catch{failed(kind,overlays[kind],'create failed')}
+    },40)
+  }
+  function failed(kind,w,reason){
+    if(overlays[kind]!==w || quitting)return
+    note(kind+' '+reason)
+    if(w && !w.isDestroyed())w.destroy()
+    else command(kind,false)
+  }
+  function openOverlay(kind){
     const mini=kind==='mini'
     const r=screen.getDisplayMatching(win.getBounds()).workArea
     const width=Math.min(mini?390:820,r.width-40),height=mini?100:112
@@ -82,26 +118,46 @@ function attach(win,local,show,client){
     overlays[kind]=w
     w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     w.webContents.on('will-navigate',e=>e.preventDefault())
-    w.on('closed',()=>{delete overlays[kind];command(kind, false)})
+    w.once('closed',()=>{
+      if(overlays[kind]!==w)return
+      delete overlays[kind]
+      command(kind,false)
+    })
+    w.webContents.once('render-process-gone',(_,d)=>failed(kind,w,d.reason))
+    w.once('unresponsive',()=>failed(kind,w,'unresponsive'))
     w.once('ready-to-show',()=>{
-      if(w.isDestroyed())return
-      if(last) w.webContents.send('track',last)
+      if(quitting || overlays[kind]!==w || !live(w))return
+      loaded.add(w)
+      if(last)w.webContents.send('track',last)
+      if(!mini && prefs.lock)w.setIgnoreMouseEvents(true)
       w.showInactive()
       command(kind,true)
-      if(!mini && prefs.lock)w.setIgnoreMouseEvents(true)
     })
     w.loadFile(path.join(__dirname,'../dist/overlay.html'),{hash:kind})
+      .catch(()=>failed(kind,w,'load failed'))
   }
+  function senderOverlay(e){
+    const w=BrowserWindow.fromWebContents(e.sender)
+    if(quitting || !live(w) || !loaded.has(w))return
+    if(w===overlays.mini || (w===overlays.lyrics && !prefs.lock))return w
+  }
+  ipcMain.on('overlay-move',(e,x,y)=>{
+    const w=senderOverlay(e)
+    if(!w || !Number.isSafeInteger(x) || !Number.isSafeInteger(y))return
+    const [width,height]=w.getSize()
+    const r=screen.getDisplayMatching({x,y,width,height}).workArea
+    w.setPosition(Math.max(r.x,Math.min(x,r.x+r.width-width)),Math.max(r.y,Math.min(y,r.y+r.height-height)))
+  })
   ipcMain.on('overlay-action',(e,a)=>{
-    const kind=Object.keys(overlays).find(k=>overlays[k].webContents===e.sender)
-    if(!kind)return
-    if(a==='close')overlays[kind].close()
-    else if(['next','previous','toggle','raise'].includes(a))command(a)
+    const w=senderOverlay(e)
+    if(!w)return
+    if(a==='close')w.destroy()
+    else if(a==='raise' || (w===overlays.mini && ['next','previous','toggle'].includes(a)))command(a)
   })
   ipcMain.on('now',(e,s)=>{
     if(!local(e))return
     last=s
-    for(const w of Object.values(overlays))w.webContents.send('track',s)
+    for(const w of Object.values(overlays))if(loaded.has(w) && live(w))w.webContents.send('track',s)
     if(bridge?.stdin.writable && !bridge.stdin.writableNeedDrain)
       bridge.stdin.write(JSON.stringify({...s,line:undefined})+'\n')
   })
@@ -116,7 +172,16 @@ function attach(win,local,show,client){
       }
       case 'prefs':return {tray:!!prefs.tray,startup:fs.existsSync(startup),lock:!!prefs.lock}
       case 'tray':prefs.tray=!!value;save();break
-      case 'lock':prefs.lock=!!value;save();overlays.lyrics?.setIgnoreMouseEvents(!!value);break
+      case 'lock':{
+        prefs.lock=!!value
+        save()
+        const w=overlays.lyrics
+        if(live(w)){
+          if(loaded.has(w))w.webContents.send('dismiss')
+          w.setIgnoreMouseEvents(prefs.lock)
+        }
+        break
+      }
       case 'startup':{
         if(testing)return false
         if(value){
@@ -153,16 +218,19 @@ function attach(win,local,show,client){
     }
   })
   win.once('ready-to-show',()=>{startupMs=Math.round(process.uptime()*1000)})
-  app.on('before-quit',()=>{quitting=true})
+  app.on('before-quit',()=>{quitting=true;note('before quit')})
   win.on('close',e=>{
     if(startupMs)save()
     if(!quitting&&prefs.tray&&!testing){e.preventDefault();win.hide()}
   })
   win.on('closed',()=>{
+    quitting=true
+    note('main closed')
+    for(const timer of Object.values(pending))clearTimeout(timer)
     clearInterval(timeout)
     bridge?.kill()
-    for(const w of Object.values(overlays))w.destroy()
+    for(const w of Object.values(overlays))if(!w.isDestroyed())w.destroy()
   })
-  return {command,overlay}
+  return {command,overlay,note}
 }
 module.exports={attach,bounds,newer}

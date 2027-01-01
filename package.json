@@ -1,7 +1,7 @@
 {
   "name": "resonance-music",
   "productName": "Resonance",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -9,7 +9,7 @@
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
     "build": "vue-tsc --noEmit && esbuild electron/player.cjs --bundle --platform=node --external:electron --outfile=electron/player.bundle.cjs && vite build",
     "dev": "vite",
-    "test": "node --test tests/policy.cjs && node tests/transport.mjs && node tests/immersion.mjs && node tests/showcase.mjs && node tests/smoke.mjs && node tests/desktop.mjs"
+    "test": "node --test tests/policy.cjs && node tests/transport.mjs && node tests/immersion.mjs && node tests/showcase.mjs && node tests/smoke.mjs && node tests/desktop.mjs && node tests/overlays.mjs"
   },
   "dependencies": {
     "lucide-vue-next": "^1.0.0",

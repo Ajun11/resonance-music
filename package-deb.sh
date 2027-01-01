@@ -16,7 +16,7 @@ Architecture: amd64
 Maintainer: Resonance <local@localhost>
 Section: sound
 Priority: optional
-Depends: libgtk-3-0, libnss3, libasound2, libgbm1, libxss1, libatk-bridge2.0-0, libdrm2, libxkbcommon0
+Depends: python3-gi, python3-dbus, libgtk-3-0, libnss3, libasound2, libgbm1, libxss1, libatk-bridge2.0-0, libdrm2, libxkbcommon0
 Description: Resonance desktop player for local music and the NetEase web player
 CONTROL
 cat > "$base/usr/share/applications/resonance-music.desktop" <<'DESKTOP'
@@ -26,6 +26,7 @@ Name=Resonance
 Name[zh_CN]=Resonance 共鸣
 Exec=/opt/resonance-music/resonance-music
 Icon=/opt/resonance-music/resources/app/dist/icon.png
+StartupWMClass=resonance-music
 Terminal=false
 Categories=AudioVideo;Audio;Player;
 DESKTOP

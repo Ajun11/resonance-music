@@ -1,6 +1,14 @@
 // All nodes belong to this player's output. No recording, system-wide filters or audio exports.
 export const presets = {dry:'原声',space:'3D 环绕',room:'室内',live:'现场'}
 export type Preset = keyof typeof presets
+export type Mix={bands:number[],balance:number,normalize:boolean}
+export type SoundChoice=Preset | (Mix & {preset:Preset})
+export const frequencies=[31,62,125,250,500,1000,2000,4000,8000,16000]
+export const curves:Record<string,number[]>={
+  '平直':[0,0,0,0,0,0,0,0,0,0],'人声':[0,-2,-2,0,2,3,4,2,0,-1],
+  '低音':[5,5,4,2,0,-1,-1,0,0,0],'古典':[2,2,1,0,-1,0,1,2,3,2],
+  '摇滚':[4,3,1,-1,-2,0,2,3,4,3]
+}
 export function soundStage(audio:HTMLMediaElement){
   let context:AudioContext|undefined, source:MediaElementAudioSourceNode|undefined
   const nodes:AudioNode[]=[]
@@ -9,14 +17,15 @@ export function soundStage(audio:HTMLMediaElement){
     for(const node of nodes) node.disconnect()
     nodes.length=0
   }
-  function select(preset:Preset){
-    if(!context && preset==='dry') return
+  function select(choice:SoundChoice){
+    const preset=typeof choice==='string'?choice:choice.preset
+    if(!context && choice==='dry') return
     const ctx=context??=new AudioContext({latencyHint:'interactive'})
     const input=source??=ctx.createMediaElementSource(audio)
     reset()
     if(audio.paused) void ctx.suspend()
     else void ctx.resume()
-    if(preset==='dry'){
+    if(choice==='dry'){
       input.connect(ctx.destination)
       return
     }
@@ -28,7 +37,35 @@ export function soundStage(audio:HTMLMediaElement){
     const bus=gain(1)
     bus.channelCount=2
     bus.channelCountMode='explicit'
-    input.connect(bus)
+    let tail:AudioNode=input
+    if(typeof choice!=='string'){
+      const {bands,balance,normalize}=choice
+      tail=tail.connect(gain(10**(-Math.max(0,...bands)/20)))
+      frequencies.forEach((f,i)=>{
+        if(!bands[i])return
+        const eq=node(ctx.createBiquadFilter())
+        eq.type=i===0?'lowshelf':i===9?'highshelf':'peaking'
+        eq.frequency.value=f
+        eq.Q.value=1.25
+        eq.gain.value=bands[i]
+        tail=tail.connect(eq)
+      })
+      if(balance){
+        const pan=node(ctx.createStereoPanner())
+        pan.pan.value=balance
+        tail=tail.connect(pan)
+      }
+      if(normalize){
+        const comp=node(ctx.createDynamicsCompressor())
+        comp.threshold.value=-18
+        comp.ratio.value=3
+        comp.knee.value=12
+        comp.release.value=.35
+        tail=tail.connect(comp).connect(gain(1.5))
+      }
+    }
+    if(preset==='dry'){tail.connect(ctx.destination);return}
+    tail.connect(bus)
     bus.connect(split)
     stereo.connect(ctx.destination)
     if(preset==='space'){
@@ -55,7 +92,7 @@ export function soundStage(audio:HTMLMediaElement){
   }
   audio.addEventListener('play',()=>{void context?.resume()})
   audio.addEventListener('pause',()=>{void context?.suspend()})
-  return (preset:Preset)=>{
+  return (preset:SoundChoice)=>{
     try{select(preset); return true}
     catch{
       reset()

@@ -22,7 +22,7 @@ try{
       account:()=>account,
       detail:id=>({...lists.find(t=>t.id===id),ids:[song.id],first:[song]}),
       songs:()=>{throw Error('Unexpected repeated request')},
-      listen:(_id,_volume,token)=>BrowserWindow.getAllWindows()[0].webContents.send('player-state',{token,playing:true,time:36,duration:song.duration}), player:()=>{},
+      listen:(_id,_volume,token)=>BrowserWindow.getAllWindows()[0].webContents.send('player-state',{token,playing:true,time:52,duration:song.duration}), player:()=>{},
       ...(!live?{lyrics:()=>({original:'[00:01]测试文本',translation:'',instrumental:false})}:{})
     })){
       ipcMain.removeHandler('cloud-'+name)

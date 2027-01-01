@@ -170,3 +170,45 @@ test('reuse song metadata in order, only fetch misses, invalidate on reset',asyn
   await client.songs([3])
   assert.deepEqual(requests,[[3,5],[7],[3]])
 })
+
+test('unchanged private playlists reuse track details, but a new revision or refresh reads again',async()=>{
+  let changes=100, reads=0
+  const client=createClient({async fetch(url){
+    const route=new URL(url).pathname
+    const data={code:200}
+    if(route.endsWith('/account/get'))data.profile={userId:1}
+    if(route.endsWith('/user/playlist'))data.playlist=[{id:10,userId:1,specialType:5,trackUpdateTime:changes}]
+    if(route.endsWith('playlist/detail')){reads++;data.playlist={id:10,trackIds:[{id:changes}]}}
+    return {ok:true,json:async()=>data}
+  }})
+  await client.account()
+  await client.account()
+  assert.equal(reads,1)
+  changes=101
+  assert.deepEqual((await client.account()).favorites.ids,['101'])
+  await client.account(true)
+  assert.equal(reads,3)
+  client.reset()
+  await client.account()
+  assert.equal(reads,4)
+})
+
+test('transient metadata errors retry once, failed writes never retry',async()=>{
+  let reads=0,writes=0
+  const client=createClient({async fetch(url,opts){
+    if(opts.method==='POST'){writes++;throw Error('interrupted')}
+    if(++reads===1)return {ok:false,status:503}
+    return {ok:true,json:async()=>({code:200,profile:{userId:1}})}
+  }})
+  assert.equal((await client.profile()).id,'1')
+  assert.equal(reads,2)
+  await assert.rejects(client.like(1,2,true))
+  assert.equal(writes,1)
+})
+test('word timing and fallback use only supplied text',()=>{
+  const {timedLyrics}=require('../src/lyrics.ts')
+  const data=timedLyrics('[00:02]春天','[00:02]Spring','[2000,1000](2000,500,0)春(2500,500,0)天')
+  assert.equal(data[0].parts[1].at,2.5)
+  assert.equal(data[0].translation,'Spring')
+  assert.equal(timedLyrics('[00:02]春天','','')[0].text,'春天')
+})

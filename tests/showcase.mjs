@@ -44,14 +44,14 @@ try{
     window.unlockMouse=()=>window.removeEventListener('pointermove',stop,true)
   })
   await page.waitForFunction(()=>document.querySelector('.showcase.quiet'),null,{timeout:9500,polling:200}).catch(async e=>{
-    console.log(await page.evaluate(()=>[document.visibilityState,document.hasFocus(),document.querySelector('.app').className,!!document.fullscreenElement,window.innerWidth,window.innerHeight]))
+    console.log(await page.evaluate(()=>[document.visibilityState,document.hasFocus(),document.querySelector('.app').className,!!document.querySelector('.showcase'),window.innerWidth,window.innerHeight]))
     console.log(errors)
     throw e
   })
   await page.waitForTimeout(550)
   const size=await page.evaluate(()=>{
     const r=document.querySelector('.sleeve').getBoundingClientRect()
-    return [innerWidth,innerHeight,r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2,!!document.fullscreenElement,getComputedStyle(document.querySelector('.screen-player')).opacity]
+    return [innerWidth,innerHeight,r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2,!!document.querySelector('.showcase'),getComputedStyle(document.querySelector('.screen-player')).opacity]
   })
   console.log('Fullscreen geometry and overlay',size)
   assert.ok(size[4] && Math.abs(size[2])<1 && Math.abs(size[3])<size[1]*.02 && size[5]==='0')
@@ -59,7 +59,19 @@ try{
   await mkdir('previews',{recursive:true})
   await page.screenshot({path:'previews/showcase.png'})
   await page.evaluate(()=>window.unlockMouse())
+  await page.bringToFront()
+  if(!await page.evaluate(()=>!!document.querySelector('.showcase'))){
+    console.log('Desktop left fullscreen, re-entering for controls')
+    await page.click('.stage-show')
+  }
   await page.mouse.move(60,40)
+  for(const name of ['时钟','黑胶','纯封面','经典']){
+    await page.locator('.style-buttons').getByText(name,{exact:true}).click()
+    if(name==='时钟')await page.waitForSelector('.exhibit time')
+    if(name==='黑胶')await page.screenshot({path:'previews/vinyl.png'})
+    if(name==='黑胶')assert.equal(await page.locator('.exhibit').getAttribute('data-look'),'vinyl')
+    if(name==='纯封面')assert.ok(await page.locator('.track-meta').isHidden())
+  }
   await page.click('.screen-player [title=下一首]')
   await page.waitForSelector('.exhibit.running')
   assert.match(await page.innerText('.track-meta'),/灼热/)

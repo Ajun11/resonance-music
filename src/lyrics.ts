@@ -37,3 +37,18 @@ export function lineAt(rows:Line[],time:number){
   }
   return left-1
 }
+
+export type TimedLine=Line & {parts?:{at:number,text:string}[]}
+export function timedLyrics(raw:string,tr:string,words?:string):TimedLine[]{
+  const base=parseLyrics(raw,tr)
+  if(!words)return base
+  const translations=new Map(parse(tr).map(row=>[Math.round(row.at*1000),row.text]))
+  const parsed:TimedLine[]=[]
+  for(const row of words.split(/\r?\n/)){
+    const start=row.match(/^\[(\d+),\d+\]/)
+    if(!start)continue
+    const parts=Array.from(row.matchAll(/\((\d+),\d+,\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)/g),m=>({at:Number(m[1])/1000,text:m[2]}))
+    if(parts.length)parsed.push({at:Number(start[1])/1000,text:parts.map(p=>p.text).join(''),parts,translation:translations.get(Number(start[1]))})
+  }
+  return parsed.length>=Math.max(1,base.length*.6)?parsed:base
+}

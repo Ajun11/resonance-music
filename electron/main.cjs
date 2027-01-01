@@ -4,6 +4,8 @@ const makeCache = require('./cache.cjs')
 const {createClient,number} = require('./cloud.cjs')
 const {getCover,playlistId} = require('./cover.cjs')
 const {session} = require('electron')
+const desktop=require('./desktop.cjs')
+app.commandLine.appendSwitch('disable-features','HardwareMediaKeyHandling,MediaSessionService')
 const partition = 'persist:music163'
 let cache, onlineSession, client
 function maintain() {
@@ -126,8 +128,9 @@ ipcMain.on('transport-state',(event,state)=>{
   if(error||ended) closeMusic()
 })
 const handlers={
-  account:()=>client.account(),
-  detail:id=>client.detail(id),
+  account:force=>client.account(force),
+  detail:(id,force)=>client.detail(id,force),
+  discover:(type,key)=>client.discover(type,key),
   songs:ids=>client.songs(ids),
   like:(uid,id,wanted)=>client.like(uid,id,wanted),
   login:()=>mount('login'),
@@ -135,7 +138,7 @@ const handlers={
   similar:id=>client.similar(id),
   lyrics:id=>client.lyrics(id),
   effect:(seq,value)=>{
-    if(music && mode==='listen' && seq===token && ['dry','space','room','live'].includes(value))
+    if(music && mode==='listen' && seq===token)
       music.webContents.send('transport','effect',value)
   },
   player:(seq,action,value)=>{
@@ -204,7 +207,7 @@ else {
     maintain()
     setInterval(maintain, 30*60*1000).unref()
     win = new BrowserWindow({
-      title: 'Resonance · 共鸣', icon, frame: false, width: 1300, height: 870,
+      title: 'Resonance · 共鸣', icon, frame: false, width: 1300, height: 870, ...desktop.bounds(),
       minWidth: 930, minHeight: 650, backgroundColor: '#fafafa',
       webPreferences: {preload: path.join(__dirname,'preload.cjs'), contextIsolation:true, sandbox:true, nodeIntegration:false}
     })
@@ -215,12 +218,15 @@ else {
       if (k.control && ['+','-','=','0'].includes(k.key)) e.preventDefault()
     })
     win.on('resize', fit)
-    win.on('close', closeMusic)
+    const sys=desktop.attach(win,local,show,client)
+    win.on('close',e=>{if(!e.defaultPrevented)closeMusic()})
     win.on('closed', () => app.quit())
     tray = new Tray(nativeImage.createFromPath(icon).resize({width:24,height:24}))
     tray.setToolTip('Resonance · 共鸣')
     tray.setContextMenu(Menu.buildFromTemplate([
       {label:'显示播放器',click:show}, {label:'隐藏到托盘',click:()=>win.hide()},
+      {label:'播放 / 暂停',click:()=>sys.command('toggle')},{label:'下一首',click:()=>sys.command('next')},
+      {label:'迷你播放器',click:()=>sys.overlay('mini')},{label:'桌面歌词',click:()=>sys.overlay('lyrics')},
       {type:'separator'}, {label:'退出',click:()=>app.quit()}
     ]))
     tray.on('click',show)

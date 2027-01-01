@@ -3,9 +3,9 @@ import {computed,ref,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {Cloud,FileMusic,RefreshCw,LoaderCircle,Languages,LocateFixed} from 'lucide-vue-next'
 import {art,type Track} from './library'
 import type {Song} from './cloud'
-import {parseLyrics,lineAt,type Line} from './lyrics'
-const props=defineProps<{track:Song|Track; time:number;playing:boolean;screen:boolean;motion:boolean;canSeek:boolean}>()
-const emit=defineEmits<{seek:[seconds:number];notice:[message:string]}>()
+import {parseLyrics,timedLyrics,lineAt,type TimedLine} from './lyrics'
+const props=defineProps<{theme:string;track:Song|Track; time:number;playing:boolean;screen:boolean;motion:boolean;canSeek:boolean}>()
+const emit=defineEmits<{lyric:[];seek:[seconds:number];notice:[message:string]}>()
 const online='duration' in props.track
 const file=ref<HTMLInputElement>()
 const scroll=ref<HTMLDivElement>()
@@ -19,12 +19,43 @@ function fallbackCover(){
   artwork.value=artwork.value===low ? '' : (originalCover && artwork.value!==originalCover ? originalCover : low)
 }
 const background=computed(()=>low?{backgroundImage:'url("'+low+'")'}:{})
-const lines=ref<Line[]>([])
+const lines=ref<TimedLine[]>([])
 const error=ref('')
 const loading=ref(false)
 const translated=ref(true)
 const browsing=ref(false)
 const current=computed(()=>lineAt(lines.value,props.time))
+const tint=ref('')
+const stamp=ref('')
+let ticker:number
+watch(()=>props.screen&&props.theme==='clock',active=>{
+  clearInterval(ticker)
+  if(!active)return
+  const update=()=>{stamp.value=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}
+  update()
+  ticker=window.setInterval(update,10000)
+},{immediate:true})
+function color(){
+  if(!low)return
+  const img=new Image()
+  img.crossOrigin='anonymous'
+  img.referrerPolicy='no-referrer'
+  img.onload=()=>{
+    if(disposed)return
+    const canvas=document.createElement('canvas')
+    canvas.width=canvas.height=8
+    const ctx=canvas.getContext('2d')!
+    ctx.drawImage(img,0,0,8,8)
+    const pixels=ctx.getImageData(0,0,8,8).data
+    let best=0
+    for(let i=0;i<pixels.length;i+=4){
+      const [r,g,b]=pixels.slice(i,i+3)
+      const value=(Math.max(r,g,b)-Math.min(r,g,b))*(1-Math.abs((r+g+b)/765-.5))
+      if(value>best){best=value;tint.value='rgb('+r+','+g+','+b+')'}
+    }
+  }
+  img.src=low
+}
 const key='lrc-local:'+props.track.id
 let observer:ResizeObserver|undefined
 let timer=0
@@ -57,7 +88,7 @@ async function load(){
   try{
     const data=await window.desktop.cloud.lyrics(props.track.id)
     if(disposed)return
-    lines.value=parseLyrics(data.original,data.translation)
+    lines.value=timedLyrics(data.original,data.translation,data.words)
     if(!lines.value.length)error.value=data.instrumental?'纯音乐':'暂无同步歌词'
   }catch{error.value='歌词加载失败'}
   finally{loading.value=false}
@@ -74,6 +105,7 @@ async function importLrc(){
     if(disposed)return
     lines.value=rows
     try {localStorage.setItem(key,text)}catch{emit('notice','本次可用，歌词未保存')}
+    emit('lyric')
   }catch{emit('notice','请选择含时间戳的 LRC 文件（最大 500 KB）')}
 }
 watch(()=>props.screen,on=>{
@@ -84,6 +116,7 @@ watch(()=>props.screen,on=>{
 watch(current,()=>{if(!props.screen)align()},{flush:'post'})
 watch([lines,translated],()=>align(false),{flush:'post'})
 onMounted(()=>{
+  color()
   if(online){if(!props.screen)load()}
   else lines.value=parseLyrics(localStorage.getItem(key)||'')
   artwork.value=cover||low
@@ -91,13 +124,14 @@ onMounted(()=>{
   if(scroll.value)observer.observe(scroll.value)
   nextTick(()=>align(false))
 })
-onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
+onBeforeUnmount(()=>{disposed=true;clearInterval(ticker);observer?.disconnect();clearTimeout(timer)})
 </script>
 
 <template>
-<section class="immersive" :class="{running:playing&&motion,still:!motion,exhibit:screen}">
+<section class="immersive" :data-look="screen?theme:'lyrics'" :style="tint?{'--tone':tint}:{}" :class="{running:playing&&motion,still:!motion,exhibit:screen}">
   <div class="tint" aria-hidden="true"><div :style="background"></div><div :style="background"></div></div>
   <div class="stage-body">
+    <time v-if="screen && theme==='clock'">{{stamp}}</time>
     <article class="record">
       <div class="sleeve">
         <span v-if="!online && typeof track.cover==='number'" class="art" :style="art(track.cover)"></span>
@@ -117,7 +151,8 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
       <div class="words" ref="scroll" @wheel.passive="browse" @touchstart.passive="browse">
         <button v-for="(line,index) in lines" :key="line.at" :class="{highlight:index===current,near:Math.abs(index-current)<=1}"
           :aria-current="index===current?'true':undefined" @click="jump(line.at)">
-          <span>{{line.text}}</span>
+          <span v-if="line.parts && index===current" class="word-line"><i v-for="(part,i) in line.parts" :key="i" :class="{lit:time>=part.at}">{{part.text}}</i></span>
+          <span v-else>{{line.text}}</span>
           <small v-if="translated && line.translation">{{line.translation}}</small>
         </button>
       </div>
@@ -193,4 +228,13 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
 .exhibit .track-meta p{font-size:clamp(12px,2vh,30px);opacity:.78;margin-top:.4vh}
 .exhibit .pulse{display:none}
 @keyframes showcase-float{from{translate:0 .7%}to{translate:0 -.7%}}
+[data-look=pure] .track-meta{display:none}
+[data-look=clock] time{position:absolute;top:6vh;left:50%;transform:translateX(-50%);font:300 6.2vh/1.1 Arial;letter-spacing:-.05em}
+[data-look=vinyl] .sleeve{border-radius:50%;background:repeating-radial-gradient(#171719 0 2px,#29282b 2px 3px,#18181a 3px 4px)}
+[data-look=vinyl] .sleeve:after{content:"";position:absolute;width:4%;aspect-ratio:1;border:5px solid #fff3;background:#101014;border-radius:50%}
+[data-look=vinyl] .sleeve img,[data-look=vinyl] .sleeve .art{inset:21%;width:58%;height:58%;animation:vinyl 23s linear infinite paused}
+.running[data-look=vinyl] .sleeve img,.running[data-look=vinyl] .sleeve .art{animation-play-state:running}
+@keyframes vinyl{to{rotate:1turn}}
+.word-line i{font-style:normal;opacity:.42;transition:opacity .14s}
+.word-line i.lit{opacity:1}
 </style>

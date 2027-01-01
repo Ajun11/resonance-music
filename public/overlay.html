@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>共鸣 · 随听</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';img-src 'self' https://*.music.126.net">
+<style>
+*{box-sizing:border-box}body{margin:0;color:white;user-select:none;font:14px "Noto Sans CJK SC",sans-serif;-webkit-app-region:drag}
+#box{background:linear-gradient(120deg,#1c2133f7,#302732f7);display:flex;align-items:center;gap:8px;padding:14px;border-radius:20px;height:96px;margin:2px;overflow:hidden;position:relative}
+button{border:0;background:none;color:white;cursor:pointer;padding:7px;-webkit-app-region:no-drag;font:17px sans-serif;border-radius:12px}
+button:hover{background:#ffffff25}#cover{width:62px;height:62px;flex:none;border-radius:11px}
+#toggle{background:white;color:#241d29;width:34px;height:34px;border-radius:50%;flex:none}
+#meta{min-width:0;flex:1;padding-left:4px}b,small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+small{opacity:.65;margin-top:5px}#progress{position:absolute;bottom:0;height:3px;background:#ff446e;left:0}
+.mini #line,.lyrics #box{display:none}#line{text-align:center;font-size:29px;font-weight:750;line-height:1.42;text-shadow:0 2px 6px #000,0 0 15px #000;-webkit-text-stroke:.6px #222;overflow:hidden;max-height:95px;margin:6px 28px}
+.lyrics:hover{background:#17182866;border-radius:14px}.lyrics #exit{position:absolute;right:0;top:0;opacity:0}.lyrics:hover #exit{opacity:1}.mini #exit{display:none}
+</style></head><body><div id="box"><button id="cover" data-action="raise" title="打开共鸣"></button><div id="meta"><b id="title"></b><small id="artist"></small></div>
+<button data-action="previous" title="上一首">❮</button><button data-action="toggle" id="toggle" title="播放或暂停">▶</button><button data-action="next" title="下一首">❯</button><button data-action="close" title="关闭">×</button><div id="progress"></div></div><div id="line"></div><button id="exit" data-action="close">×</button></body></html>

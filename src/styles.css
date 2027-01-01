@@ -232,3 +232,16 @@ header{z-index:8}
 .quiet .screen-player,.quiet .screen-tools{opacity:0;pointer-events:none}
 .showcase .notice{z-index:11}
 @media(max-width:1070px){.extras button{width:30px}.extras input[type=range]{max-width:76px}}
+.screen-tools .style-buttons{display:flex;gap:3px;border-radius:30px;background:#18182055;backdrop-filter:blur(16px)}
+.style-buttons button{background:none;border:0;backdrop-filter:none}
+.style-buttons button.current{background:#ffffff33}
+.lyrics-btn{margin-left:auto}
+.lyrics-btn+.stage-show{margin-left:12px}
+.discovery-tabs{display:flex;gap:12px;align-items:center;margin:14px 0 22px}
+.discovery-tabs button{border:1px solid var(--line);background:var(--soft);border-radius:14px;padding:11px 20px;font-weight:550}
+.discovery-tabs button:hover{color:var(--red)}
+.discovery h3{margin:20px 0 10px}
+.showcase .preferences{color:var(--fg);cursor:default}
+.app:has(.preferences) .screen-tools{opacity:0}
+.preferences{z-index:15}
+@media(max-width:1060px){header .search{min-width:0;width:185px}.login{min-width:90px}}

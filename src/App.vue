@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import {presets,soundStage,type Preset} from './effects'
 import {version} from '../package.json'
 import NowPlaying from './NowPlaying.vue'
 import {computed, ref, watch, onMounted, nextTick} from 'vue'
-import {AudioLines, House, Heart, History, FolderOpen, Cloud, Music2, ListMusic, Search,
+import {Fullscreen,SlidersVertical,AudioLines, House, Heart, History, FolderOpen, Cloud, Music2, ListMusic, Search,
   Moon, Sun, ChevronLeft, ChevronRight, ChevronDown, Play, Pause, SkipBack, SkipForward,
   X, Minus, Square, Repeat, Repeat1, ListOrdered, CircleStop, HeartPulse, Shuffle, Volume2, VolumeX, Maximize2, Minimize2, ListEnd,
   Plus, Check, Trash2, LoaderCircle, ArrowLeft, LockKeyhole, Import, Settings2, RefreshCw, ImagePlus} from 'lucide-vue-next'
@@ -170,13 +171,14 @@ async function listen(song:Song,list?:Song[],back=false){
     songHistory.push(listening.value)
     if(songHistory.length>100)songHistory.shift()
   }
+  effectBlocked.value=false
   listening.value=song
   remoteStatus.value='loading'
   remoteTime.value=0
   remoteDuration.value=song.duration
   remoteError.value=''
   if(song.unavailable){api.stop();playerFailed('网易云标记此版本暂不可用，请尝试其他版本');return}
-  try {await api.listen(song.id,muted.value?0:volume.value,seq)}
+  try {await api.listen(song.id,muted.value?0:volume.value,seq,effect.value)}
   catch(e){if(seq===transportToken) playerFailed(human(e))}
 }
 function randomOther<T>(list:T[],exclude:T){
@@ -220,6 +222,8 @@ async function skipCloud(delta:number,ended=false){
 }
 api?.onPlayback(state=>{
   if(state.token!==transportToken||!listening.value)return
+  if(state.effectBlocked && !effectBlocked.value)message('当前官网音频不支持音效，已用原声播放')
+  effectBlocked.value=!!state.effectBlocked
   if(state.error){playerFailed(state.error);return}
   if(state.ended){skipCloud(1,true);return}
   remoteTime.value=state.time
@@ -252,6 +256,42 @@ const time = ref(0)
 const duration = ref(current.value.length)
 const muted = ref(false)
 const full = ref(false)
+const effect=saved<Preset>('sound-preset','dry')
+const effectMenu=ref(false)
+const effectBlocked=ref(false)
+const applyEffect=soundStage(audio)
+function chooseEffect(value:Preset){
+  effect.value=value
+  effectMenu.value=false
+  if(listening.value) api?.effect(transportToken,value)
+  else if(!applyEffect(value)){effect.value='dry';message('音效暂不可用，已恢复原声')}
+}
+const screen=ref(false)
+const controls=ref(true)
+let hideTimer:number
+function wake(){
+  if(!screen.value)return
+  controls.value=true
+  clearTimeout(hideTimer)
+  hideTimer=window.setTimeout(()=>{controls.value=false},2600)
+}
+async function present(){
+  try{
+    if(document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{message('无法切换全屏，请重试')}
+}
+document.addEventListener('fullscreenchange',()=>{
+  screen.value=!!document.fullscreenElement
+  effectMenu.value=modeMenu.value=drawer.value=false
+  clearTimeout(hideTimer)
+  if(screen.value){full.value=true;wake()}
+})
+window.addEventListener('pointermove',wake)
+window.addEventListener('pointerdown',wake)
+const visible=ref(!document.hidden)
+document.addEventListener('visibilitychange',()=>{visible.value=!document.hidden})
+watch(full,value=>{if(!value && screen.value) void present()})
 const motion=saved('motion', !matchMedia('(prefers-reduced-motion: reduce)').matches)
 const drawer = ref(false)
 const modal = ref<'new'|'add'|'delete'|'cache'|'cover'|'online'|'account'|''>('')
@@ -357,18 +397,36 @@ const visibleLists=computed(()=>{
   const all=[...pins.value,...charts.filter(c=>!pins.value.some(p=>p.id===c.id))]
   return online.value?all:all.slice(0,6)
 })
+// Persist only public chart metadata. Personal playlists always use the active account.
+const chartKey='chart-previews-v1'
+const refreshed=new Map<string,number>()
+function restoreCharts(){
+  try{
+    const entries=JSON.parse(localStorage.getItem(chartKey) || '[]')
+    for(const {item,at} of entries){
+      if(!charts.some(c=>c.id===item.id) || !Number.isFinite(at) || Date.now()-at>=3600000)continue
+      remember(item,at)
+    }
+  }catch{}
+}
+function storeCharts(){
+  const entries=charts.filter(c=>publicLists.value[c.id]?.image.startsWith('https://'))
+    .map(c=>({item:publicLists.value[c.id],at:refreshed.get(c.id)}))
+  try{localStorage.setItem(chartKey,JSON.stringify(entries))}catch{}
+}
 const loadingLists=ref(false)
 const failedLists=ref(0)
-function remember(item:Online) {
+function remember(item:Online,at=Date.now()) {
   publicLists.value[item.id]=item
   covers.value[item.id]=item.image
-  refreshed.set(item.id,Date.now())
+  refreshed.set(item.id,at)
 }
 async function refreshLists(force=false){
-  if(loadingLists.value || !shell) return
+  if(!shell || loadingLists.value) return
   loadingLists.value=true
   failedLists.value=0
-  const todo=visibleLists.value.filter(c=>force || Date.now()-(refreshed.get(c.id)??0)>86400000)
+  const inGallery=online.value
+  const todo=visibleLists.value.filter(c=>force || Date.now()-(refreshed.get(c.id)??0)>(charts.some(chart=>chart.id===c.id)?3600000:86400000))
   async function worker(){
     while(todo.length){
       const c=todo.shift()!
@@ -378,7 +436,11 @@ async function refreshLists(force=false){
     }
   }
   try { await Promise.all(Array.from({length:online.value?5:4},worker)) }
-  finally { loadingLists.value=false }
+  finally {
+    loadingLists.value=false
+    storeCharts()
+    if(!inGallery && online.value && visibleLists.value.length>6)void refreshLists()
+  }
 }
 watch(online,()=>refreshLists())
 async function pin() {
@@ -404,7 +466,6 @@ function unpin(id:string) {
   }
 }
 
-const refreshed=new Map<string,number>()
 const today=(ms:number)=>new Date(ms).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function manage(action?:number|'clear') {
   if(!shell || pending.value) return
@@ -413,8 +474,12 @@ async function manage(action?:number|'clear') {
   status.value=''
   try {
     cacheInfo.value=await shell.cache(action)
-    if(action==='clear') status.value='已清理网易云网页缓存'
-  } catch {status.value='缓存操作失败，请稍后重试'}
+    if(action==='clear'){
+      localStorage.removeItem(chartKey)
+      refreshed.clear()
+      status.value='已清理网易云网页缓存'
+    }
+  } catch {status.value=listening.value?'请先停止在线播放，再手动清理':'缓存操作失败，请稍后重试'}
   finally {pending.value=false}
 }
 function bindCover() {
@@ -478,6 +543,7 @@ async function play(t?:Track, list?:Track[]) {
   stopOnline()
   if(list?.length) queue.value=[...list]
   if(t) setTrack(t)
+  if(!applyEffect(effect.value)){effect.value='dry';message('音效暂不可用，已恢复原声')}
   try { await audio.play() }
   catch(e) {
     if((e as Error).name!=='AbortError') message('播放失败，请检查音频文件')
@@ -562,6 +628,7 @@ async function importFiles() {
 }
 async function remove(t:Track) {
   try { await erase(t.id) } catch { message('移除失败'); return }
+  localStorage.removeItem('lrc-local:'+t.id)
   const drop = (id:string)=>id!==t.id
   local.value=local.value.filter(x=>drop(x.id))
   queue.value=queue.value.filter(x=>drop(x.id))
@@ -588,13 +655,17 @@ function editList(p:{name:string,ids:string[]}) {
 }
 onMounted(async()=>{
   reloadAccount()
+  restoreCharts()
   refreshLists()
   try {local.value=await restore()} catch {message('无法读取本地音乐库')}
 })
 window.addEventListener('keydown', e=>{
   if(cloud.value!=='closed'){if(e.key==='Escape')finishLogin();return}
+  if(screen.value)wake()
   if(e.key==='Escape') {
-    if(modeMenu.value) modeMenu.value=false
+    if(effectMenu.value) effectMenu.value=false
+    else if(screen.value){e.preventDefault();void present()}
+    else if(modeMenu.value) modeMenu.value=false
     else if(modal.value) modal.value=''
     else if(drawer.value) drawer.value=false
     else if(full.value) full.value=false
@@ -602,6 +673,12 @@ window.addEventListener('keydown', e=>{
     return
   }
   if(modal.value) return
+  if(e.key==='F11' && !e.repeat){
+    e.preventDefault()
+    if(full.value) void present()
+    else full.value=true
+    return
+  }
   if(e.ctrlKey && e.key==='f') {
     e.preventDefault()
     full.value=drawer.value=false
@@ -615,7 +692,7 @@ window.addEventListener('keydown', e=>{
 </script>
 
 <template>
-<div class="app" :class="{dark,full}" :style="{'--tone':tones[current.cover]}">
+<div class="app" :class="{dark,full,showcase:screen,quiet:screen&&!controls&&!effectMenu}" :style="{'--tone':tones[current.cover]}">
   <aside :inert="full || cloud!=='closed' || !!modal">
     <div class="brand" :title="'共鸣 '+version"><img src="/icon.svg" width="34" alt="">Resonance</div>
     <button class="nav" :class="{active:showingHome}" @click="go('home')"><House/>现在就听</button>
@@ -645,7 +722,7 @@ window.addEventListener('keydown', e=>{
     <button v-if="shell" class="nav theme" @click="manage()"><Settings2/>缓存管理</button>
     <button class="nav theme"  @click="dark=!dark"><Sun v-if="dark"/><Moon v-else/>{{dark?'浅色':'深色'}}模式<span class="switch" :class="{on:dark}"></span></button>
   </aside>
-  <header :inert="!!modal">
+  <header v-show="!screen" :inert="!!modal">
     <template v-if="cloud!=='closed'">
       <button class="return" @click="finishLogin"><ArrowLeft/>返回共鸣</button>
       <span class="url" title="https://music.163.com"><LockKeyhole :size="14"/>网易云音乐官方登录</span>
@@ -653,6 +730,7 @@ window.addEventListener('keydown', e=>{
     </template>
     <template v-else-if="full">
       <button @click="full=false"><ChevronDown/>收起</button>
+      <button class="stage-show" title="展示模式 · F11" @click="present"><Fullscreen :size="17"/>展示模式</button>
       <button class="stage-motion" @click="motion=!motion" :aria-pressed="motion" title="切换播放动效"><AudioLines :size="17"/>动效{{motion?'开':'关'}}</button>
     </template>
     <template v-else>
@@ -713,7 +791,7 @@ window.addEventListener('keydown', e=>{
             <span>{{details.count}} 首 · 已读取 {{songRows.length}} 首</span>
             <label class="search"><Search :size="16"/><input v-model="listQuery" placeholder="筛选已加载曲目"></label>
           </div>
-          <div v-for="song in songResults" :key="song.id" class="row">
+          <div v-for="song in songResults" :key="song.id" v-memo="[song,songResults,listening?.id===song.id,likedIds.has(song.id),saving,accountBusy]" class="row">
             <button class="info" @click="listen(song,songResults)" :title="'用网易云官方组件播放 '+song.title">
               <img v-if="song.cover" class="song-cover" :src="song.cover" alt="" loading="lazy" referrerpolicy="no-referrer">
               <Music2 v-else/>
@@ -756,7 +834,7 @@ window.addEventListener('keydown', e=>{
         <div class="grid" :class="{gallery:online}">
           <div v-for="item in visibleLists" :key="item.id" class="online-card">
             <button class="card" :title="publicLists[item.id]?.description || item.title" @click="go('cloud:'+item.id)">
-              <img v-if="covers[item.id]" class="art" :src="covers[item.id]" alt="">
+              <img v-if="covers[item.id]" loading="lazy" class="art" :src="covers[item.id]" alt="">
               <span class="art missing" v-else><Cloud :size="38"/></span>
               <b>{{publicLists[item.id]?.title || item.title}}</b>
               <small v-if="online">{{publicLists[item.id]?.description || '网易云音乐'}}</small>
@@ -807,9 +885,21 @@ window.addEventListener('keydown', e=>{
   </main>
   <input hidden ref="input" type="file" accept="audio/*,.flac,.ogg,.m4a" multiple @change="importFiles">
   <NowPlaying v-if="full" :key="(listening?'cloud':'local')+nowTrack.id" :track="nowTrack" :time="activeTime"
-    :playing="activePlaying" :motion="motion" :can-seek="!listening || ['playing','paused'].includes(remoteStatus)"
+    :playing="activePlaying && visible" :screen="screen" :motion="motion" :can-seek="!listening || ['playing','paused'].includes(remoteStatus)"
     @seek="seekTo" @notice="message" />
-  <footer :inert="cloud!=='closed' || !!modal">
+  <template v-if="screen">
+    <div class="screen-tools">
+      <button title="退出展示模式" @click="present"><Minimize2 :size="18"/>退出展示</button>
+      <button title="音效" @click="effectMenu=!effectMenu"><SlidersVertical :size="17"/>{{effectBlocked && listening?'原声':presets[effect]}}</button>
+    </div>
+    <div class="screen-player">
+      <button title="上一首" @click="step(-1)"><SkipBack fill="currentColor" :size="19"/></button>
+      <button :title="activePlaying?'暂停':'播放'" @click="toggle"><Pause v-if="activePlaying" fill="currentColor"/><Play v-else fill="currentColor"/></button>
+      <button title="下一首" @click="step(1)"><SkipForward fill="currentColor" :size="19"/></button>
+    </div>
+    <button v-if="listening && remoteError" class="screen-retry" @click="toggle">{{remoteError}} · 重试</button>
+  </template>
+  <footer v-show="!screen" :inert="cloud!=='closed' || !!modal">
     <div class="now">
       <button class="info" title="切换沉浸模式" @click="full=!full;drawer=false">
         <img v-if="listening?.cover" class="art photo" :src="listening.cover" referrerpolicy="no-referrer" alt="">
@@ -837,12 +927,22 @@ window.addEventListener('keydown', e=>{
       <div v-else class="progress">{{clock(activeTime)}}<input type="range" aria-label="播放进度" min="0" :max="activeDuration||1" step="0.01" :value="activeTime" :disabled="!!listening && !['playing','paused'].includes(remoteStatus)" :style="{'--p':100*activeTime/(activeDuration||1)+'%'}" @input="seek">{{clock(activeDuration)}}</div>
     </div>
     <div class="extras">
+      <button title="音效" :class="{red:effect!=='dry'&&!(listening&&effectBlocked)}" :aria-expanded="effectMenu" @click="effectMenu=!effectMenu;drawer=modeMenu=false"><SlidersVertical :size="18"/></button>
       <button title="静音" @click="muted=!muted"><VolumeX v-if="muted || !volume"/><Volume2 v-else/></button>
       <input type="range" aria-label="音量" min="0" max="1" step="0.01" v-model.number="volume" :style="{'--p':(muted?0:volume)*100+'%'}" @input="muted=false">
       <button title="切换沉浸模式" @click="full=!full;drawer=false"><Minimize2 v-if="full" :size="18"/><Maximize2 v-else :size="18"/></button>
       <button v-if="listening" title="停止在线播放" @click="stopOnline();drawer=false"><CircleStop :size="18"/></button>
     </div>
   </footer>
+  <div v-if="effectMenu" class="veil mode-veil" @click.self="effectMenu=false">
+    <div class="mode-menu effects-menu" role="group" aria-label="音效">
+      <h3>音效</h3>
+      <button v-for="(label,key) in presets" :key="key" :aria-pressed="key===effect" @click="chooseEffect(key)">
+        <AudioLines :size="17"/>{{label}}<Check v-if="key===effect" :size="16"/>
+      </button>
+      <small v-if="listening && effectBlocked">当前官网音频不支持音效，已用原声播放。</small>
+    </div>
+  </div>
   <div v-if="modeMenu" class="veil mode-veil" @click.self="modeMenu=false">
     <div class="mode-menu" role="group" aria-label="选择播放模式">
       <h3>播放模式</h3>
@@ -887,7 +987,7 @@ window.addEventListener('keydown', e=>{
         <div class="settings">
           <small>共鸣 · {{version}}</small>
           <div class="meter">网易云网页缓存<strong>{{cacheInfo ? (cacheInfo.bytes/1048576).toFixed(1)+' MB':'…'}}</strong></div>
-          <p>清理临时音频、图片和网页文件，保留登录状态、歌单和本地音乐。</p>
+          <p>清理网页和封面缓存，保留登录状态、歌单和本地音乐。启用自动清理时，缓存达到 256 MB 也会在空闲时清理。</p>
           <label>自动清理
             <select :disabled="pending" :value="cacheInfo?.days" @change="manage(Number(($event.target as HTMLSelectElement).value))">
               <option value="4">每 4 天</option><option value="5">每 5 天</option><option value="0">仅手动</option>

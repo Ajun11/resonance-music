@@ -134,3 +134,39 @@ test('favorites start before the next playlist page, a missing favorite does not
   assert.equal(user.favorites,null)
   assert.deepEqual(user.lists.map(p=>p.id),['2'])
 })
+
+test('HTTP size checks are throttled and honor active playback and manual mode',async t=>{
+  const dir=fs.mkdtempSync(path.join(tmpdir(),'resonance-size-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  let now=0, active=true, sizes=0, cleans=0
+  const cache=makeCache({
+    async getCacheSize(){sizes++;return 256*1024*1024},
+    async clearCache(){cleans++}
+  },path.join(dir,'config.json'),()=>active,()=>now)
+  assert.equal(await cache.maintain(),false)
+  assert.equal(sizes,0)
+  active=false
+  await cache.maintain()
+  await cache.maintain()
+  assert.deepEqual([sizes,cleans],[1,1])
+  await cache.settings(0)
+  now+=10*86400000
+  await cache.maintain()
+  assert.equal(cleans,1)
+})
+
+test('reuse song metadata in order, only fetch misses, invalidate on reset',async()=>{
+  const requests=[]
+  const client=createClient({async fetch(url){
+    const songs=JSON.parse(new URL(url).searchParams.get('c'))
+    requests.push(songs.map(t=>t.id))
+    return {ok:true,json:async()=>({code:200,songs})}
+  }})
+  await client.songs([3,5])
+  const result=await client.songs([5,7,3,7])
+  assert.deepEqual(result.map(s=>s.id),['5','7','3','7'])
+  await client.songs([7])
+  client.reset()
+  await client.songs([3])
+  assert.deepEqual(requests,[[3,5],[7],[3]])
+})

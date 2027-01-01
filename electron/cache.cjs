@@ -15,6 +15,15 @@ module.exports = function makeCache(session, file, active, clock = Date.now) {
   }
   save(config)
   let running
+  let lastSizeCheck=-Infinity
+  async function maintain(){
+    if(!config.days || active())return false
+    if(clock()-config.since>=config.days*DAY)return clean()
+    if(clock()-lastSizeCheck<1800000)return false
+    lastSizeCheck=clock()
+    const bytes=await session.getCacheSize()
+    return config.days && bytes>=256*1024*1024 ? clean(true) : false
+  }
   async function clean(force=false) {
     if(running) return running
     if(active() || (!force && (!config.days || clock()-config.since < config.days*DAY))) return false
@@ -26,7 +35,7 @@ module.exports = function makeCache(session, file, active, clock = Date.now) {
     return running
   }
   return {
-    clean,
+    clean,maintain,
     wait:()=>running,
     async settings(action) {
       if([0,4,5].includes(action)) save({...config,days:action})

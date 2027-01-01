@@ -1,8 +1,9 @@
 import { _electron as electron } from 'playwright-core'
-import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+await mkdir('previews',{recursive:true})
 const profile=await mkdtemp(join(tmpdir(),'resonance-transport-'))
 delete process.env.ELECTRON_RUN_AS_NODE
 const app=await electron.launch({args:['--user-data-dir='+profile,'--mute-audio','.'],chromiumSandbox:true,timeout:15000})
@@ -40,6 +41,21 @@ try{
  assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length),0)
  await page.click('.toggle')
  await page.waitForSelector('.toggle[title=播放]')
+ await page.click('.extras [title=音效]')
+ await page.locator('.effects-menu').getByText('现场',{exact:true}).click()
+ await page.waitForSelector('.notice:text("当前官网音频不支持音效")')
+ await page.click('.extras [title=音效]')
+ await page.locator('.effects-menu').getByText('原声',{exact:true}).click()
+ // Give the local fixture an explicit opt-in for the Web Audio branch.
+ await app.evaluate(async({webContents})=>{
+   const fixture=webContents.getAllWebContents().find(w=>w.getType()==='webview' || w.getURL().startsWith('https://music.163.com/'))
+   await fixture.executeJavaScript("document.querySelector('audio').crossOrigin='anonymous'")
+ })
+ await page.click('.extras [title=音效]')
+ await page.locator('.effects-menu').getByText('室内',{exact:true}).click()
+ await page.waitForSelector('.extras [title=音效].red')
+ await page.click('.extras [title=音效]')
+ await page.locator('.effects-menu').getByText('原声',{exact:true}).click()
  await page.click('.mode-button')
  assert.equal(await page.locator('.mode-menu button').count(),6)
  await page.screenshot({path:'previews/modes.png'})

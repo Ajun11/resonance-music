@@ -4,7 +4,7 @@ import {Cloud,FileMusic,RefreshCw,LoaderCircle,Languages,LocateFixed} from 'luci
 import {art,type Track} from './library'
 import type {Song} from './cloud'
 import {parseLyrics,lineAt,type Line} from './lyrics'
-const props=defineProps<{track:Song|Track; time:number;playing:boolean;motion:boolean;canSeek:boolean}>()
+const props=defineProps<{track:Song|Track; time:number;playing:boolean;screen:boolean;motion:boolean;canSeek:boolean}>()
 const emit=defineEmits<{seek:[seconds:number];notice:[message:string]}>()
 const online='duration' in props.track
 const file=ref<HTMLInputElement>()
@@ -76,10 +76,15 @@ async function importLrc(){
     try {localStorage.setItem(key,text)}catch{emit('notice','本次可用，歌词未保存')}
   }catch{emit('notice','请选择含时间戳的 LRC 文件（最大 500 KB）')}
 }
-watch(current,()=>align(),{flush:'post'})
+watch(()=>props.screen,on=>{
+  if(on)return
+  if(online && !lines.value.length && !loading.value && !error.value) load()
+  nextTick(()=>align(false))
+})
+watch(current,()=>{if(!props.screen)align()},{flush:'post'})
 watch([lines,translated],()=>align(false),{flush:'post'})
 onMounted(()=>{
-  if(online)load()
+  if(online){if(!props.screen)load()}
   else lines.value=parseLyrics(localStorage.getItem(key)||'')
   artwork.value=cover||low
   observer=new ResizeObserver(()=>align(false))
@@ -90,7 +95,7 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
 </script>
 
 <template>
-<section class="immersive" :class="{running:playing&&motion,still:!motion}">
+<section class="immersive" :class="{running:playing&&motion,still:!motion,exhibit:screen}">
   <div class="tint" aria-hidden="true"><div :style="background"></div><div :style="background"></div></div>
   <div class="stage-body">
     <article class="record">
@@ -108,7 +113,7 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
         <div class="pulse" aria-hidden="true"><i v-for="n in 7" :key="n" :style="{'--n':n}"></i></div>
       </div>
     </article>
-    <section class="lyrics-pane">
+    <section v-if="!screen" class="lyrics-pane">
       <div class="words" ref="scroll" @wheel.passive="browse" @touchstart.passive="browse">
         <button v-for="(line,index) in lines" :key="line.at" :class="{highlight:index===current,near:Math.abs(index-current)<=1}"
           :aria-current="index===current?'true':undefined" @click="jump(line.at)">
@@ -176,4 +181,16 @@ onBeforeUnmount(()=>{disposed=true;observer?.disconnect();clearTimeout(timer)})
 @keyframes arrive{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
 .still *{animation:none!important;transition:none!important}
 @media(max-height:730px){.stage-body{padding-top:42px}.track-meta{margin-top:17px}.lyrics-pane{height:94%}}
+.exhibit{inset:0;--size:min(62vh,66vw,850px);--base:#101013;--tone:#304764;color:#fff}
+.exhibit .tint div{opacity:.58}
+.exhibit .tint div+div{opacity:.37}
+.exhibit .tint:after{background:linear-gradient(160deg,#04051026,#06061230 48%,#050510ad)}
+.exhibit .stage-body{width:100%;padding:0;display:grid;place-items:center;grid-template-columns:1fr}
+.exhibit .record{width:var(--size);position:relative}
+.exhibit .sleeve{animation-name:showcase-float;box-shadow:0 4vh 10vh -2vh #0008,0 0 0 1px #ffffff1c}
+.exhibit .track-meta{position:absolute;top:100%;margin:1.8vh 0 0;left:50%;transform:translateX(-50%);width:86vw;text-align:center;justify-content:center}
+.exhibit .track-meta h1{font-size:clamp(18px,min(3.6vh,3.3vw),56px);line-height:1.25;letter-spacing:-.03em}
+.exhibit .track-meta p{font-size:clamp(12px,2vh,30px);opacity:.78;margin-top:.4vh}
+.exhibit .pulse{display:none}
+@keyframes showcase-float{from{translate:0 .7%}to{translate:0 -.7%}}
 </style>

@@ -10,3 +10,6 @@ previews/
 *.sqlite*
 *.db
 .DS_Store
+
+*.deb.sha256
+electron/player.bundle.cjs

@@ -18,9 +18,10 @@ export interface CloudAPI {
   logout:()=>Promise<void>
   lyrics:(id:string)=>Promise<{original:string;translation:string;instrumental:boolean}>
   similar:(id:string)=>Promise<Song[]>
-  listen:(id:string,volume:number,token:number)=>Promise<void>
+  listen:(id:string,volume:number,token:number,effect:string)=>Promise<void>
+  effect:(token:number,value:string)=>Promise<void>
   player:(token:number,action:'play'|'pause'|'seek'|'volume',value?:number)=>Promise<void>
-  onPlayback:(cb:(state:{token:number;time:number;duration:number;playing:boolean;ended?:boolean;error?:string})=>void)=>void
+  onPlayback:(cb:(state:{token:number;time:number;duration:number;playing:boolean;effectBlocked?:boolean;ended?:boolean;error?:string})=>void)=>void
   stop:()=>void
   onClose:(cb:()=>void)=>void
 }

@@ -7,7 +7,7 @@ const {session} = require('electron')
 const partition = 'persist:music163'
 let cache, onlineSession, client
 function maintain() {
-  cache.clean().catch(() => console.warn('Cache maintenance deferred'))
+  cache.maintain().catch(() => console.warn('Cache maintenance deferred'))
 }
 ipcMain.handle('cache-settings',(event,action)=>local(event) ? cache.settings(action) : null)
 ipcMain.handle('sync-cover',async(event,text)=>{
@@ -37,13 +37,13 @@ function closeMusic() {
   if (!view.webContents.isDestroyed()) view.webContents.close({waitForBeforeUnload:false})
   maintain()
 }
-async function mount(kind,id,level=1,seq=0) {
+async function mount(kind,id,level=1,seq=0,effect='dry') {
   const url=kind==='login'
     ? 'https://music.163.com/#/login?targetUrl=https%3A%2F%2Fmusic.163.com%2Fst%2Fwebplayer'
     : 'https://music.163.com/#/song?id='+number(id)
   closeMusic()
   const view=new WebContentsView({webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false,
-    ...(kind==='listen'?{preload:path.join(__dirname,'player.cjs'),backgroundThrottling:false}:{})}})
+    ...(kind==='listen'?{preload:path.join(__dirname,'player.bundle.cjs'),backgroundThrottling:false}:{})}})
   token=seq
   music=view
   mode=kind
@@ -91,7 +91,7 @@ async function mount(kind,id,level=1,seq=0) {
       if(music!==view) return
     }
     if(kind==='listen') {
-      page.send('transport','init',{id:number(id),level:unit(level)})
+      page.send('transport','init',{id:number(id),level:unit(level),effect})
       return
     }
     win.contentView.addChildView(view)
@@ -122,7 +122,7 @@ ipcMain.on('transport-state',(event,state)=>{
   const error=typeof state.error==='string'?state.error.slice(0,100):''
   const ended=!!state.ended
   if(state.playing && !error && !ended) event.sender.setAudioMuted(silent)
-  win.webContents.send('player-state',{token,playing:!!state.playing,time:state.time,duration:state.duration,error,ended})
+  win.webContents.send('player-state',{token,playing:!!state.playing,time:state.time,duration:state.duration,error,ended,effectBlocked:!!state.effectBlocked})
   if(error||ended) closeMusic()
 })
 const handlers={
@@ -131,9 +131,13 @@ const handlers={
   songs:ids=>client.songs(ids),
   like:(uid,id,wanted)=>client.like(uid,id,wanted),
   login:()=>mount('login'),
-  listen:(id,level,seq)=>mount('listen',id,level,seq),
+  listen:(id,level,seq,effect)=>mount('listen',id,level,seq,effect),
   similar:id=>client.similar(id),
   lyrics:id=>client.lyrics(id),
+  effect:(seq,value)=>{
+    if(music && mode==='listen' && seq===token && ['dry','space','room','live'].includes(value))
+      music.webContents.send('transport','effect',value)
+  },
   player:(seq,action,value)=>{
     if(!music || mode!=='listen'||seq!==token||!['play','pause','seek','volume'].includes(action)) return
     if(action==='volume'){
@@ -184,7 +188,19 @@ else {
     onlineSession.setPermissionRequestHandler((_web,_permission,decide)=>decide(false))
     onlineSession.setPermissionCheckHandler(()=>false)
     onlineSession.on('will-download', event=>event.preventDefault())
-    cache=makeCache(onlineSession,path.join(app.getPath('userData'),'cache-policy.json'),()=>!!music)
+    // Album images are requested by the desktop UI, not the website partition.
+    const partitions=[onlineSession,session.defaultSession]
+    const httpCache={
+      async getCacheSize(){
+        const sizes=await Promise.all(partitions.map(s=>s.getCacheSize()))
+        return sizes.reduce((sum,n)=>sum+n,0)
+      },
+      async clearCache(){
+        await Promise.all(partitions.map(s=>s.clearCache()))
+        client.reset()
+      }
+    }
+    cache=makeCache(httpCache,path.join(app.getPath('userData'),'cache-policy.json'),()=>!!music)
     maintain()
     setInterval(maintain, 30*60*1000).unref()
     win = new BrowserWindow({

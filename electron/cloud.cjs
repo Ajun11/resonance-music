@@ -31,6 +31,22 @@ function track(t,privilege) {
 function createClient(session) {
   const pending=new Map()
   const texts=new Map()
+  const metadata=new Map()
+  let epoch=0
+  function reset(){
+    epoch++
+    metadata.clear()
+    texts.clear()
+    pending.clear()
+  }
+  function remember(rows,stamp){
+    if(stamp!==epoch)return
+    for(const song of rows){
+      metadata.delete(song.id)
+      metadata.set(song.id,{song,until:Date.now()+90000})
+      if(metadata.size>200)metadata.delete(metadata.keys().next().value)
+    }
+  }
   function api(route,query={},post=false) {
     if(post){pending.clear();return request(route,query,true)}
     const key=route+'?'+new URLSearchParams(query)
@@ -90,11 +106,13 @@ function createClient(session) {
     return rows.map(t=>track(t,privileges.get(t.id)))
   }
   async function detail(id){
+    const stamp=epoch
     const data=await api('v6/playlist/detail',{id:number(id),n:50,s:0})
     if(!data.playlist) throw Error('暂时无法访问这份歌单')
     const p=data.playlist
     const ids=(p.trackIds||p.tracks||[]).map(t=>number(t.id))
     const first=normalizeSongs(data,(p.tracks||[]).slice(0,50))
+    remember(first,stamp)
     return {...summary(p),ids,first}
   }
   async function preview(id){
@@ -115,8 +133,19 @@ function createClient(session) {
   async function songs(ids){
     if(!Array.isArray(ids)||ids.length>50) throw Error('请分批加载曲目')
     const ordered=ids.map(number)
-    const data=await api('v3/song/detail',{c:'['+ordered.map(id=>'{"id":'+id+'}').join(',')+']'})
-    const map=new Map(normalizeSongs(data,data.songs).map(s=>[s.id,s]))
+    const map=new Map()
+    const stamp=epoch
+    for(const id of ordered){
+      const hit=metadata.get(id)
+      if(hit && hit.until>Date.now())map.set(id,hit.song)
+    }
+    const missing=[...new Set(ordered.filter(id=>!map.has(id)))]
+    if(missing.length){
+      const data=await api('v3/song/detail',{c:'['+missing.map(id=>'{"id":'+id+'}').join(',')+']'})
+      const rows=normalizeSongs(data,data.songs)
+      remember(rows,stamp)
+      for(const song of rows)map.set(song.id,song)
+    }
     return ordered.map(id=>map.get(id)).filter(Boolean)
   }
   async function like(uid,id,wanted){
@@ -135,17 +164,18 @@ function createClient(session) {
   }
   async function lyrics(id){
     id=number(id)
+    const stamp=epoch
     const cached=texts.get(id)
     if(cached && Date.now()-cached.at<300000)return cached.value
     const data=await api('song/lyric',{id,lv:-1,tv:-1,kv:-1})
     const text=entry=>typeof entry?.lyric==='string' ? entry.lyric.slice(0,250000) : ''
     const value={original:text(data.lrc),translation:text(data.tlyric),instrumental:!!data.nolyric}
-    if(value.original){
+    if(value.original && stamp===epoch){
       if(texts.size>=8)texts.delete(texts.keys().next().value)
       texts.set(id,{value,at:Date.now()})
     }
     return value
   }
-  return {profile,account,detail,songs,like,similar,lyrics,preview,reset:()=>{pending.clear();texts.clear()}}
+  return {profile,account,detail,songs,like,similar,lyrics,preview,reset}
 }
 module.exports={createClient,number,picture,membership}

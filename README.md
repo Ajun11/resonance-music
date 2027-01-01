@@ -1,6 +1,6 @@
 # Resonance 共鸣
 
-自用的 Ubuntu 22.04 amd64 网易云非官方桌面播放器。使用 Vue、TypeScript 和 Electron。在本私有仓库的 [Releases](https://github.com/Ajun11/resonance-music/releases) 中下载同一版本的 deb 和 sha256 文件。先退出正在运行的共鸣，再从下载目录校验并安装。
+自用的 Ubuntu 22.04 amd64 网易云非官方桌面播放器。需要使用网易云官方账号，请尊重版权！！！！使用 Vue、TypeScript 和 Electron。在本私有仓库的 [Releases](https://github.com/Ajun11/resonance-music/releases) 中下载同一版本的 deb 和 sha256 文件。先退出正在运行的共鸣，再从下载目录校验并安装。
 
 ```sh
 sha256sum -c resonance-music_0.8.1_amd64.deb.sha256 && sudo apt install ./resonance-music_0.8.1_amd64.deb
